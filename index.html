@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>חנייה לידי</title>
+<meta name="description" content="מוצאת חניות קרובות לפי המיקום שלך (GPS), עם ניווט ב-Waze וב-Google Maps ושמירת מקום החניה של הרכב.">
+<meta name="referrer" content="origin">
+<meta name="theme-color" content="#1d4ed8">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="חנייה לידי">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--text:#111827;--muted:#6b7280;--primary:#1d4ed8;--border:#e5e7eb;--free:#16a34a;--paid:#2563eb;--unk:#6b7280;--warn:#b45309}
+@media (prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--text:#f1f5f9;--muted:#94a3b8;--primary:#3b82f6;--border:#334155}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+header{padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:10px}
+header h1{font-size:18px;margin:0}
+#status{font-size:12px;opacity:.9}
+#map{flex:0 0 42vh;height:42vh;min-height:200px;direction:ltr;background:#dbe4ee;position:relative;z-index:0}
+.bar{display:flex;gap:8px;padding:10px 12px;background:var(--card);border-bottom:1px solid var(--border);align-items:center;flex-wrap:wrap}
+button,select{font:inherit;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);padding:9px 12px}
+button.primary{background:var(--primary);color:#fff;border-color:var(--primary);font-weight:700;flex:1}
+button:active{transform:scale(.98)}
+label.chk{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+#list{flex:1;overflow:auto;padding:10px 12px calc(env(safe-area-inset-bottom) + 14px)}
+.item{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:10px}
+.item.sel{outline:2px solid var(--primary)}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.name{font-weight:700}
+.dist{color:var(--primary);font-weight:700;white-space:nowrap}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--muted);border:1px solid var(--border)}
+.tag.free{color:var(--free);border-color:var(--free)}
+.tag.paid{color:var(--paid);border-color:var(--paid)}
+.tag.warn{color:var(--warn);border-color:var(--warn)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.acts a,.acts button{flex:1;text-align:center;text-decoration:none;color:var(--text);padding:8px 10px;border:1px solid var(--border);border-radius:10px;font-size:14px;background:var(--card)}
+.acts a.nav{background:var(--primary);color:#fff;border-color:var(--primary)}
+.msg{text-align:center;color:var(--muted);padding:24px 10px;line-height:1.7}
+#car{background:#fef3c7;color:#78350f;border-radius:14px;padding:12px;margin-bottom:10px;display:none}
+#car .acts a,#car .acts button{background:#fff;color:#78350f;border-color:#f59e0b}
+.pin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.pin span{transform:rotate(45deg);color:#fff;font-weight:800;font-size:14px}
+.me{width:16px;height:16px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 2px #2563eb}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🅿️ חנייה לידי</h1>
+  <div id="status">ממתין למיקום…</div>
+</header>
+<div id="map" aria-label="מפה"></div>
+<div class="bar">
+  <button class="primary" id="find">📍 מצא חנייה לידי</button>
+  <select id="radius" aria-label="רדיוס חיפוש">
+    <option value="300">300 מ׳</option>
+    <option value="500" selected>500 מ׳</option>
+    <option value="1000">1 ק״מ</option>
+    <option value="2000">2 ק״מ</option>
+  </select>
+  <label class="chk"><input type="checkbox" id="priv"> הצג גם פרטיות</label>
+  <button id="park" title="שמור את מיקום הרכב">🚗 חניתי כאן</button>
+</div>
+<div id="list">
+  <div id="car"></div>
+  <div id="results"><div class="msg">לחץ על ״מצא חנייה לידי״ ואשר גישה למיקום.<br>הנתונים מ-OpenStreetMap — אין מידע על מקומות פנויים בזמן אמת.</div></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const ENDPOINTS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.openstreetmap.fr/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+let map,meMarker,accCircle,layer,pos=null,lastSearch=null,items=[],markers={},watchId=null,carMarker=null;
+
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function setStatus(t){$('#status').textContent=t}
+function dist(a,b,c,d){const R=6371000,r=x=>x*Math.PI/180,dl=r(c-a),dn=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function fmtDist(m){return m<1000?Math.round(m/10)*10+' מ׳':(m/1000).toFixed(1)+' ק״מ'}
+
+function initMap(){
+  if(typeof L==='undefined'){$('#map').innerHTML='<div class="msg">המפה לא נטענה (אין חיבור). הרשימה עדיין תעבוד כשיהיה חיבור.</div>';return}
+  map=L.map('map',{zoomControl:false}).setView([32.0853,34.7818],14);
+  const esri=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'});
+  const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+  const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'});
+  esri.addTo(map);
+  L.control.layers({'מפת רחובות':esri,'OpenStreetMap':osm,'לוויין':sat},null,{position:'topleft'}).addTo(map);
+  const fix=()=>map.invalidateSize();
+  setTimeout(fix,100);setTimeout(fix,600);
+  window.addEventListener('resize',fix);window.addEventListener('orientationchange',()=>setTimeout(fix,300));
+  window.addEventListener('load',fix);
+  L.control.zoom({position:'bottomleft'}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+}
+
+function pinIcon(color,txt){return L.divIcon({className:'',html:'<div class="pin" style="background:'+color+'"><span>'+txt+'</span></div>',iconSize:[30,30],iconAnchor:[15,30]})}
+
+function classify(t){
+  const tags=[];let color='var(--unk)';let cls='';
+  const kind={surface:'חניה פתוחה','multi-storey':'חניון רב-קומות',underground:'חניון תת-קרקעי',street_side:'חנייה ברחוב',lane:'חנייה בשול',rooftop:'חניה על גג',carport:'סככה'}[t.parking];
+  if(kind)tags.push(['',kind]);
+  if(t.fee==='no'){tags.push(['free','חינם']);color='#16a34a'}
+  else if(t.fee==='yes'||t.fee==='ticket'){tags.push(['paid','בתשלום']);color='#2563eb'}
+  else tags.push(['','תשלום לא ידוע']);
+  if(t.access==='customers')tags.push(['warn','ללקוחות בלבד']);
+  if(t.access==='private'||t.access==='permit'||t.access==='residents')tags.push(['warn',t.access==='private'?'פרטית':'לבעלי אישור']);
+  if(t.capacity)tags.push(['','~'+t.capacity+' מקומות']);
+  if(t['capacity:disabled']&&t['capacity:disabled']!=='0')tags.push(['','נכים: '+t['capacity:disabled']]);
+  if(t.maxstay)tags.push(['','מגבלת זמן: '+t.maxstay]);
+  if(t.opening_hours)tags.push(['','שעות: '+t.opening_hours]);
+  return {tags,color};
+}
+
+async function overpassOne(ep,q){
+  const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),18000);
+  try{
+    const r=await fetch(ep+'?data='+encodeURIComponent(q),{signal:ctl.signal});
+    const txt=await r.text();
+    const s=txt.trim();
+    if(s.startsWith('{')){
+      const j=JSON.parse(s);
+      if(j.remark&&/error|timed out|rate/i.test(j.remark)&&!(j.elements&&j.elements.length))throw new Error(j.remark);
+      return j;
+    }
+    const m=s.match(/<remark[^>]*>([^<]*)/i)||s.match(/<p><strong[^>]*>[^<]*<\/strong>:?\s*([^<]*)/i);
+    throw new Error((m&&m[1].trim())||('תשובה לא תקינה מהשרת (HTTP '+r.status+')'));
+  }finally{clearTimeout(to)}
+}
+async function overpass(q){
+  try{return await Promise.any(ENDPOINTS.map(ep=>overpassOne(ep,q)))}
+  catch(e){
+    const msgs=(e.errors||[e]).map(x=>x.name==='AbortError'?'זמן ההמתנה עבר':(x.message||String(x)));
+    throw new Error(msgs[0]);
+  }
+}
+
+async function search(){
+  if(!pos)return;
+  const R=+$('#radius').value;
+  $('#results').innerHTML='<div class="msg">מחפש חניות…</div>';
+  const q='[out:json][timeout:25];(nwr["amenity"="parking"](around:'+R+','+pos.lat+','+pos.lon+'););out center tags 150;';
+  try{
+    const data=await overpass(q);
+    lastSearch={lat:pos.lat,lon:pos.lon};
+    const showPriv=$('#priv').checked;
+    items=data.elements.map(e=>{
+      const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;
+      if(lat==null)return null;
+      const t=e.tags||{};
+      return {id:e.type+e.id,lat,lon,t,d:dist(pos.lat,pos.lon,lat,lon)};
+    }).filter(Boolean).filter(x=>showPriv||!['private','permit','residents'].includes(x.t.access)).sort((a,b)=>a.d-b.d).slice(0,60);
+    render();
+  }catch(e){
+    $('#results').innerHTML='<div class="msg">לא הצלחתי לטעון נתוני חנייה ('+esc(e.message||e)+').<br>השרת של נתוני המפה עמוס — נסה שוב בעוד רגע, או הקטן את הרדיוס.</div>';
+  }
+}
+
+function render(){
+  if(layer)layer.clearLayers();markers={};
+  if(!items.length){$('#results').innerHTML='<div class="msg">לא נמצאו חניות ברדיוס הזה. נסה להגדיל את הרדיוס או להציג גם פרטיות.</div>';return}
+  const box=$('#results');box.innerHTML='';
+  items.forEach((it,i)=>{
+    const c=classify(it.t);
+    const name=it.t.name||it.t['name:he']||'חנייה ללא שם';
+    const el=document.createElement('div');el.className='item';el.id='i-'+it.id;
+    el.innerHTML='<div class="row"><div class="name">'+esc(name)+'</div><div class="dist">'+fmtDist(it.d)+'</div></div>'+
+      '<div class="tags">'+c.tags.map(t=>'<span class="tag '+t[0]+'">'+esc(t[1])+'</span>').join('')+'</div>'+
+      '<div class="acts"><a class="nav" target="_blank" rel="noopener" href="https://waze.com/ul?ll='+it.lat+','+it.lon+'&navigate=yes">Waze</a>'+
+      '<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination='+it.lat+','+it.lon+'&travelmode=driving">Google Maps</a>'+
+      '<button data-show="'+it.id+'">הצג במפה</button></div>';
+    box.appendChild(el);
+    if(map){
+      const m=L.marker([it.lat,it.lon],{icon:pinIcon(c.color,'P')}).addTo(layer);
+      m.on('click',()=>select(it.id,true));markers[it.id]=m;
+    }
+  });
+  if(map&&pos){const pts=[[pos.lat,pos.lon],...items.slice(0,8).map(x=>[x.lat,x.lon])];map.fitBounds(pts,{padding:[30,30],maxZoom:17})}
+  setStatus(items.length+' חניות נמצאו');
+}
+
+function select(id,scroll){
+  document.querySelectorAll('.item.sel').forEach(e=>e.classList.remove('sel'));
+  const el=document.getElementById('i-'+id);if(el){el.classList.add('sel');if(scroll)el.scrollIntoView({behavior:'smooth',block:'center'})}
+  const it=items.find(x=>x.id===id);if(it&&map)map.setView([it.lat,it.lon],17);
+}
+
+function updateMe(p){
+  if(!map)return;
+  const ll=[p.lat,p.lon];
+  if(!meMarker){meMarker=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[16,16],iconAnchor:[8,8]}),zIndexOffset:1000}).addTo(map);accCircle=L.circle(ll,{radius:p.acc,weight:1,fillOpacity:.1}).addTo(map)}
+  else{meMarker.setLatLng(ll);accCircle.setLatLng(ll).setRadius(p.acc)}
+}
+
+function locate(){
+  if(!('geolocation' in navigator)){setStatus('אין תמיכה ב-GPS');return}
+  setStatus('מאתר מיקום…');
+  $('#find').disabled=true;
+  navigator.geolocation.getCurrentPosition(async g=>{
+    pos={lat:g.coords.latitude,lon:g.coords.longitude,acc:g.coords.accuracy};
+    if(map){map.invalidateSize();map.setView([pos.lat,pos.lon],16)}
+    updateMe(pos);setStatus('מיקום נמצא (±'+Math.round(pos.acc)+' מ׳)');
+    $('#find').disabled=false;
+    await search();startWatch();renderCar();
+  },e=>{
+    $('#find').disabled=false;
+    const m={1:'הגישה למיקום נדחתה. אפשר אותה בהגדרות הדפדפן/האתר.',2:'לא ניתן לקבוע מיקום כרגע.',3:'איתור המיקום ארך זמן רב מדי.'}[e.code]||'שגיאת מיקום';
+    setStatus('אין מיקום');$('#results').innerHTML='<div class="msg">'+m+'</div>';
+  },{enableHighAccuracy:true,timeout:15000,maximumAge:10000});
+}
+
+function startWatch(){
+  if(watchId!=null)return;
+  watchId=navigator.geolocation.watchPosition(g=>{
+    pos={lat:g.coords.latitude,lon:g.coords.longitude,acc:g.coords.accuracy};
+    updateMe(pos);renderCar();
+    if(lastSearch&&dist(pos.lat,pos.lon,lastSearch.lat,lastSearch.lon)>250)search();
+  },()=>{},{enableHighAccuracy:true,maximumAge:5000});
+}
+
+/* מיקום הרכב */
+function getCar(){try{return JSON.parse(localStorage.getItem('car'))}catch(e){return null}}
+function setCar(v){try{v?localStorage.setItem('car',JSON.stringify(v)):localStorage.removeItem('car')}catch(e){}}
+function renderCar(){
+  const c=getCar(),box=$('#car');
+  if(carMarker&&map){map.removeLayer(carMarker);carMarker=null}
+  if(!c){box.style.display='none';return}
+  const mins=Math.round((Date.now()-c.t)/60000);
+  const ago=mins<60?mins+' דק׳':Math.floor(mins/60)+' שע׳ '+(mins%60)+' דק׳';
+  const d=pos?' · '+fmtDist(dist(pos.lat,pos.lon,c.lat,c.lon))+' ממך':'';
+  box.style.display='block';
+  box.innerHTML='<b>🚗 הרכב שלך חונה כאן</b> — לפני '+ago+d+
+   '<div class="acts" style="margin-top:8px"><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination='+c.lat+','+c.lon+'&travelmode=walking">נווט ברגל</a>'+
+   '<a target="_blank" rel="noopener" href="https://waze.com/ul?ll='+c.lat+','+c.lon+'&navigate=yes">Waze</a>'+
+   '<button id="clr">מצאתי, מחק</button></div>';
+  $('#clr').onclick=()=>{setCar(null);renderCar()};
+  if(map)carMarker=L.marker([c.lat,c.lon],{icon:pinIcon('#f59e0b','🚗')}).addTo(map);
+}
+function parkHere(){
+  if(!pos){navigator.geolocation.getCurrentPosition(g=>{pos={lat:g.coords.latitude,lon:g.coords.longitude,acc:g.coords.accuracy};updateMe(pos);parkHere()},()=>setStatus('אין מיקום'),{enableHighAccuracy:true,timeout:15000});return}
+  setCar({lat:pos.lat,lon:pos.lon,t:Date.now()});renderCar();setStatus('מיקום הרכב נשמר');
+}
+
+$('#find').onclick=locate;
+$('#park').onclick=parkHere;
+$('#radius').onchange=()=>{if(pos)search()};
+$('#priv').onchange=()=>{if(pos)search()};
+$('#results').addEventListener('click',e=>{const b=e.target.closest('button[data-show]');if(b)select(b.dataset.show,false)});
+setInterval(renderCar,60000);
+
+initMap();renderCar();
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+})();
+</script>
+</body>
+</html>
